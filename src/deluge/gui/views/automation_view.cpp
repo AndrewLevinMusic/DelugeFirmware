@@ -136,7 +136,7 @@ const uint32_t mutePadActionUIModes[] = {UI_MODE_NOTES_PRESSED, UI_MODE_AUDITION
 
 const uint32_t verticalScrollUIModes[] = {UI_MODE_NOTES_PRESSED, UI_MODE_AUDITIONING, UI_MODE_RECORD_COUNT_IN, 0};
 
-constexpr int32_t kNumNonGlobalParamsForAutomation = 84;
+constexpr int32_t kNumNonGlobalParamsForAutomation = 85;
 constexpr int32_t kNumGlobalParamsForAutomation = 40;
 
 // synth and kit rows FX - sorted in the order that Parameters are scrolled through on the display
@@ -246,6 +246,7 @@ const std::array<std::pair<params::Kind, ParamType>, kNumNonGlobalParamsForAutom
     {params::Kind::PATCHED, params::LOCAL_NOISE_VOLUME},
     // Portamento
     {params::Kind::UNPATCHED_SOUND, params::UNPATCHED_PORTAMENTO},
+    {params::Kind::UNPATCHED_SOUND, params::UNPATCHED_SUSTAIN_PEDAL},
     // Stutter Rate
     {params::Kind::UNPATCHED_SOUND, params::UNPATCHED_STUTTER_RATE},
     // Compressor Threshold
@@ -324,6 +325,16 @@ constexpr uint8_t kPadSelectionShortcutX = 0;
 constexpr uint8_t kPadSelectionShortcutY = 7;
 constexpr uint8_t kVelocityShortcutX = 15;
 constexpr uint8_t kVelocityShortcutY = 1;
+
+// Keep this out of the shared kit / MIDI Follow shortcut tables.
+static bool pedalShortcut(OutputType type, int32_t x, int32_t y) {
+	return type == OutputType::SYNTH && x == 7 && y == 6;
+}
+
+static bool pedalSelected(Clip* clip) {
+	return clip && clip->lastSelectedParamKind == params::Kind::UNPATCHED_SOUND
+	       && clip->lastSelectedParamID == params::UNPATCHED_SUSTAIN_PEDAL;
+}
 
 AutomationView automationView{};
 
@@ -815,7 +826,12 @@ void AutomationView::renderAutomationOverview(ModelStackWithTimelineCounter* mod
 			ModelStackWithAutoParam* modelStackWithParam = nullptr;
 
 			if (!onArrangerView && (outputType == OutputType::SYNTH || singleSoundDrum)) {
-				if (patchedParamShortcuts[xDisplay][yDisplay] != kNoParamID) {
+				if (pedalShortcut(outputType, xDisplay, yDisplay)) {
+					modelStackWithParam =
+					    getModelStackWithParamForClip(modelStackWithTimelineCounter, clip,
+					                                  params::UNPATCHED_SUSTAIN_PEDAL, params::Kind::UNPATCHED_SOUND);
+				}
+				else if (patchedParamShortcuts[xDisplay][yDisplay] != kNoParamID) {
 					modelStackWithParam =
 					    getModelStackWithParamForClip(modelStackWithTimelineCounter, clip,
 					                                  patchedParamShortcuts[xDisplay][yDisplay], params::Kind::PATCHED);
@@ -1956,6 +1972,9 @@ bool AutomationView::shortcutPadAction(ModelStackWithAutoParam* modelStackWithPa
 				// toggle interpolation on / off
 				// not relevant for note editor because interpolation doesn't apply to note params
 				if ((x == kInterpolationShortcutX && y == kInterpolationShortcutY)) {
+					if (!onArrangerView && pedalSelected(clip)) {
+						return true;
+					}
 					return automationEditorLayoutModControllable.toggleAutomationInterpolation();
 				}
 				// toggle pad selection on / off
@@ -1997,14 +2016,18 @@ bool AutomationView::shortcutPadAction(ModelStackWithAutoParam* modelStackWithPa
 // overview or by using a grid shortcut combo
 void AutomationView::handleParameterSelection(Clip* clip, Output* output, OutputType outputType, int32_t xDisplay,
                                               int32_t yDisplay) {
-	// potentially select a regular automatable parameter
-	if (!onArrangerView
-	    && (outputType == OutputType::SYNTH
-	        || (outputType == OutputType::KIT && !getAffectEntire() && ((Kit*)output)->selectedDrum
-	            && ((Kit*)output)->selectedDrum->type == DrumType::SOUND))
-	    && ((patchedParamShortcuts[xDisplay][yDisplay] != kNoParamID)
-	        || (unpatchedNonGlobalParamShortcuts[xDisplay][yDisplay] != kNoParamID)
-	        || params::isPatchCableShortcut(xDisplay, yDisplay))) {
+	if (!onArrangerView && pedalShortcut(outputType, xDisplay, yDisplay)) {
+		clip->lastSelectedParamKind = params::Kind::UNPATCHED_SOUND;
+		clip->lastSelectedParamID = params::UNPATCHED_SUSTAIN_PEDAL;
+		getLastSelectedNonGlobalParamArrayPosition(clip);
+	}
+	else if (!onArrangerView
+	         && (outputType == OutputType::SYNTH
+	             || (outputType == OutputType::KIT && !getAffectEntire() && ((Kit*)output)->selectedDrum
+	                 && ((Kit*)output)->selectedDrum->type == DrumType::SOUND))
+	         && ((patchedParamShortcuts[xDisplay][yDisplay] != kNoParamID)
+	             || (unpatchedNonGlobalParamShortcuts[xDisplay][yDisplay] != kNoParamID)
+	             || params::isPatchCableShortcut(xDisplay, yDisplay))) {
 		// don't allow automation of portamento in kit's
 		if ((outputType == OutputType::KIT)
 		    && (unpatchedNonGlobalParamShortcuts[xDisplay][yDisplay] == params::UNPATCHED_PORTAMENTO)) {
@@ -2909,16 +2932,18 @@ void AutomationView::selectNonGlobalParam(int32_t offset, Clip* clip) {
 		                                             kNumNonGlobalParamsForAutomation);
 		{
 			auto [kind, id] = nonGlobalParamsForAutomation[idx];
-			if ((clip->output->type == OutputType::KIT) && (kind == params::Kind::UNPATCHED_SOUND)
-			    && (id == params::UNPATCHED_PORTAMENTO)) {
+			while (clip->output->type == OutputType::KIT && kind == params::Kind::UNPATCHED_SOUND
+			       && (id == params::UNPATCHED_PORTAMENTO || id == params::UNPATCHED_SUSTAIN_PEDAL)) {
 				if (offset < 0) {
 					offset -= 1;
 				}
-				else if (offset > 0) {
+				else {
 					offset += 1;
 				}
 				idx = getNextSelectedParamArrayPosition(offset, clip->lastSelectedParamArrayPosition,
 				                                        kNumNonGlobalParamsForAutomation);
+				kind = nonGlobalParamsForAutomation[idx].first;
+				id = nonGlobalParamsForAutomation[idx].second;
 			}
 		}
 
@@ -3079,8 +3104,9 @@ void AutomationView::getLastSelectedParamShortcut(Clip* clip) {
 				}
 			}
 			else {
-				if ((clip->lastSelectedParamKind == params::Kind::PATCHED
-				     && patchedParamShortcuts[x][y] == clip->lastSelectedParamID)
+				if ((pedalSelected(clip) && pedalShortcut(clip->output->type, x, y))
+				    || (clip->lastSelectedParamKind == params::Kind::PATCHED
+				        && patchedParamShortcuts[x][y] == clip->lastSelectedParamID)
 				    || (clip->lastSelectedParamKind == params::Kind::UNPATCHED_SOUND
 				        && unpatchedNonGlobalParamShortcuts[x][y] == clip->lastSelectedParamID)
 				    || (clip->lastSelectedParamKind == params::Kind::UNPATCHED_GLOBAL
@@ -3415,7 +3441,7 @@ void AutomationView::blinkShortcuts() {
 			resetParameterShortcutBlinking();
 		}
 	}
-	if (interpolation && !inNoteEditor()) {
+	if (interpolation && !inNoteEditor() && (onArrangerView || !pedalSelected(getCurrentClip()))) {
 		if (!interpolationShortcutBlinking) {
 			blinkInterpolationShortcut();
 		}

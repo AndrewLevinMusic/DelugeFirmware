@@ -212,6 +212,7 @@ void Sound::initParams(ParamManager* paramManager) {
 	UnpatchedParamSet* unpatchedParams = paramManager->getUnpatchedParamSet();
 	unpatchedParams->kind = params::Kind::UNPATCHED_SOUND;
 
+	unpatchedParams->params[params::UNPATCHED_SUSTAIN_PEDAL].setCurrentValueBasicForSetup(INT32_MIN);
 	unpatchedParams->params[params::UNPATCHED_PORTAMENTO].setCurrentValueBasicForSetup(-2147483648);
 
 	PatchedParamSet* patchedParams = paramManager->getPatchedParamSet();
@@ -4332,7 +4333,13 @@ bool Sound::readParamTagFromFile(Deserializer& reader, char const* tagName, Para
 	ParamCollectionSummary* patchedParamsSummary = paramManager->getPatchedParamSetSummary();
 	PatchedParamSet* patchedParams = (PatchedParamSet*)patchedParamsSummary->paramCollection;
 
-	if (!strcmp(tagName, "portamento")) {
+	if (!strcmp(tagName, "sustainPedal")) {
+		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_SUSTAIN_PEDAL,
+		                           readAutomationUpToPos);
+		unpatchedParams->params[params::UNPATCHED_SUSTAIN_PEDAL].normalizePedal();
+		reader.exitTag("sustainPedal");
+	}
+	else if (!strcmp(tagName, "portamento")) {
 		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_PORTAMENTO, readAutomationUpToPos);
 		reader.exitTag("portamento");
 	}
@@ -4617,6 +4624,9 @@ void Sound::writeParamsToFile(Serializer& writer, ParamManager* paramManager, bo
 	PatchedParamSet* patchedParams = paramManager->getPatchedParamSet();
 	UnpatchedParamSet* unpatchedParams = paramManager->getUnpatchedParamSet();
 
+	if (writeAutomation && unpatchedParams->params[params::UNPATCHED_SUSTAIN_PEDAL].isAutomated()) {
+		unpatchedParams->writeParamAsAttribute(writer, "sustainPedal", params::UNPATCHED_SUSTAIN_PEDAL, true);
+	}
 	unpatchedParams->writeParamAsAttribute(writer, "portamento", params::UNPATCHED_PORTAMENTO, writeAutomation);
 	unpatchedParams->writeParamAsAttribute(writer, "compressorShape", params::UNPATCHED_SIDECHAIN_SHAPE,
 	                                       writeAutomation);

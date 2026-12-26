@@ -258,7 +258,11 @@ public:
 
 	ModelStackWithAutoParam* addAutoParam(AutoParam* newAutoParam) const;
 
-	bool isParam(deluge::modulation::params::Kind kind, deluge::modulation::params::ParamType id);
+	bool isParam(deluge::modulation::params::Kind kind, deluge::modulation::params::ParamType id) const;
+	bool isSustainPedal() const {
+		using namespace deluge::modulation::params;
+		return paramId == UNPATCHED_SUSTAIN_PEDAL && isParam(Kind::UNPATCHED_SOUND, UNPATCHED_SUSTAIN_PEDAL);
+	}
 };
 
 class ModelStackWithAutoParam : public ModelStackWithParamId {

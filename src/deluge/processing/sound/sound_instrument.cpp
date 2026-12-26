@@ -86,19 +86,74 @@ Error SoundInstrument::readFromFile(Deserializer& reader, Song* song, Clip* clip
 }
 
 void SoundInstrument::cutAllSound() {
+	livePedalDown = false;
 	sustainPedalDown = false;
 	Sound::killAllVoices();
 }
 
-// The input MIDI handler is already called by MelodicInstrument only for matching channels.
-// Do not write an AutoParam here: CC64 only changes the runtime pedal state.
-void SoundInstrument::ccReceivedFromInputMIDIChannel(int32_t cc, int32_t value,
-                                                     ModelStackWithTimelineCounter* modelStack) {
-	if (cc != 64) {
+void SoundInstrument::ccReceivedFromInputMIDIChannel(int32_t cc, int32_t value, ModelStackWithTimelineCounter* input) {
+	if (cc != 64 || !input || !input->song || !activeClip) {
 		return;
 	}
 
+	// Learned controls can change the incoming stack. Resolve our active clip afresh.
+	char memory[MODEL_STACK_MAX_SIZE];
+	auto* stack = setupModelStackWithTimelineCounter(memory, input->song, activeClip);
 	const bool down = value >= 64;
+	const bool changed = livePedalDown != down;
+	livePedalDown = down;
+	if (playbackHandler.isEitherClockActive() && !playbackHandler.ticksLeftInCountIn
+	    && activeClip->isPlayingAutomationNow()) {
+		if (playbackHandler.recording != RecordingMode::OFF && activeClip->armedForRecording) {
+			if (changed || down != sustainPedalDown) {
+				activeClip->possiblyCloneForArrangementRecording(stack);
+				recordPedal(stack, stack->getTimelineCounter()->getLivePos());
+			}
+			applyPedal(down, stack);
+			return;
+		}
+		syncPedal(stack);
+		return;
+	}
+	applyPedal(down, stack);
+}
+
+void SoundInstrument::recordPedal(ModelStackWithTimelineCounter* stack, int32_t pos) {
+	if (!activeClip || stack->getTimelineCounterAllowNull() != activeClip
+	    || !activeClip->paramManager.containsAnyMainParamCollections()) {
+		return;
+	}
+	auto* lane = stack->addOtherTwoThingsButNoNoteRow(this, &activeClip->paramManager)
+	                 ->getUnpatchedAutoParamFromId(params::UNPATCHED_SUSTAIN_PEDAL);
+	if (lane && lane->autoParam && lane->isSustainPedal()) {
+		lane->autoParam->recordPedal(lane, pos, livePedalDown);
+	}
+}
+
+void SoundInstrument::recordHeldPedal(ModelStackWithTimelineCounter* stack) {
+	if (livePedalDown) {
+		recordPedal(stack, stack->getTimelineCounter()->getLivePos());
+	}
+}
+
+void SoundInstrument::syncPedal(ModelStackWithTimelineCounter* stack) {
+	if (!activeClip || stack->getTimelineCounterAllowNull() != activeClip) {
+		return;
+	}
+	bool sequenced = false;
+	if (playbackHandler.isEitherClockActive() && activeClip->isPlayingAutomationNow()
+	    && activeClip->paramManager.containsAnyMainParamCollections()) {
+		auto& pedal = activeClip->paramManager.getUnpatchedParamSet()->params[params::UNPATCHED_SUSTAIN_PEDAL];
+		sequenced = pedal.isAutomated() && pedal.getCurrentValue() >= 0;
+	}
+	applyPedal(livePedalDown || sequenced, stack);
+}
+
+void SoundInstrument::stopPedal(ModelStackWithTimelineCounter* stack) {
+	applyPedal(false, stack);
+}
+
+void SoundInstrument::applyPedal(bool down, ModelStackWithTimelineCounter* modelStack) {
 	if (sustainPedalDown == down) {
 		return;
 	}
@@ -107,11 +162,10 @@ void SoundInstrument::ccReceivedFromInputMIDIChannel(int32_t cc, int32_t value,
 		return;
 	}
 
-	ParamManager* paramManager = getParamManager(modelStack->song);
-	if (!paramManager) {
+	if (!activeClip || !activeClip->paramManager.containsAnyMainParamCollections()) {
 		return;
 	}
-	auto* soundStack = modelStack->addOtherTwoThingsButNoNoteRow(this, paramManager)->addSoundFlags();
+	auto* soundStack = modelStack->addOtherTwoThingsButNoNoteRow(this, &activeClip->paramManager)->addSoundFlags();
 	for (const auto& voice : voices()) {
 		if (voice->sustainDeferredNoteOff) {
 			voice->noteOff(soundStack); // Normal envelope release, not a forced voice kill
@@ -285,6 +339,10 @@ void SoundInstrument::setupPatching(ModelStackWithTimelineCounter* modelStack) {
 
 bool SoundInstrument::setActiveClip(ModelStackWithTimelineCounter* modelStack, PgmChangeSend maySendMIDIPGMs) {
 
+	if (activeClip && modelStack && activeClip != modelStack->getTimelineCounterAllowNull()) {
+		char memory[MODEL_STACK_MAX_SIZE];
+		stopPedal(setupModelStackWithTimelineCounter(memory, modelStack->song, activeClip));
+	}
 	bool clipChanged = MelodicInstrument::setActiveClip(modelStack, maySendMIDIPGMs);
 
 	if (clipChanged) {
@@ -293,6 +351,7 @@ bool SoundInstrument::setActiveClip(ModelStackWithTimelineCounter* modelStack, P
 		if (modelStack) {
 			ParamManager* paramManager = &modelStack->getTimelineCounter()->paramManager;
 			patcher.performInitialPatching(*this, *paramManager);
+			syncPedal(modelStack);
 
 			// Grab mono expression params
 			ExpressionParamSet* expressionParams = paramManager->getExpressionParamSet();

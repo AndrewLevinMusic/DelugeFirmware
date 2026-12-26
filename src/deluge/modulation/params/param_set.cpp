@@ -32,6 +32,7 @@
 #include "modulation/patch/patch_cable_set.h"
 #include "processing/engines/audio_engine.h"
 #include "processing/sound/sound.h"
+#include "processing/sound/sound_instrument.h"
 #include "storage/flash_storage.h"
 #include "storage/storage_manager.h"
 #include "util/functions.h"
@@ -298,7 +299,8 @@ void ParamSet::deleteAllAutomation(Action* action, ModelStackWithParamCollection
 	FOR_EACH_FLAGGED_PARAM(modelStack->summary->whichParamsAreAutomated);
 
 	ModelStackWithAutoParam* modelStackWithParam = modelStack->addAutoParam(p, &params[p]);
-	params[p].deleteAutomation(action, modelStackWithParam, false);
+	// The pedal must release deferred voices even on a bulk delete.
+	params[p].deleteAutomation(action, modelStackWithParam, modelStackWithParam->isSustainPedal());
 
 	FOR_EACH_PARAM_END
 
@@ -392,6 +394,32 @@ UnpatchedParamSet::UnpatchedParamSet(ParamCollectionSummary* summary) : ParamSet
 	topUintToRepParams = (numParams_ - 1) >> 5;
 }
 
+bool UnpatchedParamSet::mayParamInterpolate(int32_t id) {
+	return kind != params::Kind::UNPATCHED_SOUND || id != params::UNPATCHED_SUSTAIN_PEDAL;
+}
+
+void UnpatchedParamSet::notifyParamModifiedInSomeWay(ModelStackWithAutoParam const* stack, int32_t oldValue,
+                                                     bool automationChanged, bool automatedBefore, bool automatedNow) {
+	ParamSet::notifyParamModifiedInSomeWay(stack, oldValue, automationChanged, automatedBefore, automatedNow);
+	if (!stack->isSustainPedal() || !stack->timelineCounterIsSet() || stack->getNoteRowAllowNull()) {
+		return;
+	}
+	if (automationChanged && getRootUI() == &automationView) {
+		uiNeedsRendering(&automationView);
+	}
+	if (!automatedNow) {
+		stack->autoParam->setCurrentValueBasicForSetup(INT32_MIN);
+	}
+	auto* clip = static_cast<Clip*>(stack->getTimelineCounter());
+	if (clip->output && clip->output->type == OutputType::SYNTH && clip->isActiveOnOutput()) {
+		// Releasing a voice needs additional stack fields. Don't overwrite the
+		// parameter stack while the scheduler is still iterating through it.
+		char memory[MODEL_STACK_MAX_SIZE];
+		static_cast<SoundInstrument*>(clip->output)
+		    ->syncPedal(setupModelStackWithTimelineCounter(memory, stack->song, clip));
+	}
+}
+
 void UnpatchedParamSet::beenCloned(bool copyAutomation, int32_t reverseDirectionWithLength) {
 	params = params_.data();
 	numParams_ = static_cast<int32_t>(params_.size());
@@ -436,6 +464,9 @@ bool UnpatchedParamSet::shouldParamIndicateMiddleValue(ModelStackWithParamId con
 	return false;
 }
 int32_t UnpatchedParamSet::paramValueToKnobPos(int32_t paramValue, ModelStackWithAutoParam* modelStack) {
+	if (modelStack && modelStack->isSustainPedal()) {
+		return paramValue >= 0 ? 64 : -64;
+	}
 	if (modelStack && (modelStack->paramId == params::UNPATCHED_COMPRESSOR_THRESHOLD)) {
 		return (paramValue >> 24) - 64;
 	}
@@ -445,6 +476,9 @@ int32_t UnpatchedParamSet::paramValueToKnobPos(int32_t paramValue, ModelStackWit
 }
 
 int32_t UnpatchedParamSet::knobPosToParamValue(int32_t knobPos, ModelStackWithAutoParam* modelStack) {
+	if (modelStack && modelStack->isSustainPedal()) {
+		return knobPos >= 0 ? INT32_MAX : INT32_MIN;
+	}
 	if (modelStack && (modelStack->paramId == params::UNPATCHED_COMPRESSOR_THRESHOLD)) {
 		int32_t paramValue = 2147483647;
 		if (knobPos < 64) {

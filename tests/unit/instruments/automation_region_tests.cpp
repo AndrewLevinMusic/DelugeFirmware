@@ -1,8 +1,11 @@
 // Automation written over a region of a clip, as the automation editor writes a pad's.
 #include "CppUTest/TestHarness.h"
 #include "instruments.h"
+#include "memory/general_memory_allocator.h"
 #include "model/model_stack.h"
 #include "modulation/automation/auto_param.h"
+#include "modulation/automation/copied_param_automation.h"
+#include "modulation/params/param_node.h"
 #include <array>
 #include <cstdint>
 
@@ -39,4 +42,38 @@ TEST(AutomationRegionTests, OneWriteSetsARegionWhoseEndNodeMovesTheNodes) {
 		LONGS_EQUAL(kValue, pan->getValuePossiblyAtPos(kStart + kLength - 1, lane));
 	}
 	CHECK_TEXT(moved, "no write moved the nodes, so the test didn't reach the case it's for");
+}
+
+TEST(AutomationRegionTests, PedalWrapsAndCopiesAFlatSelectionWithoutRamps) {
+	Instruments world;
+	std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	auto* lane = world.stack(memory)
+	                 ->addTimelineCounter(world.synth_clip)
+	                 ->addOtherTwoThingsButNoNoteRow(world.synth, &world.synth_clip->paramManager)
+	                 ->getUnpatchedAutoParamFromId(params::UNPATCHED_SUSTAIN_PEDAL);
+	auto* pedal = lane->autoParam;
+	pedal->recordPedal(lane, 90, true);
+	pedal->recordPedal(lane, 6, false);
+	LONGS_EQUAL(INT32_MAX, pedal->getValueAtPos(0, lane));
+	LONGS_EQUAL(INT32_MIN, pedal->getValueAtPos(6, lane));
+	LONGS_EQUAL(INT32_MAX, pedal->getValueAtPos(6, lane, true));
+	CopiedParamAutomation copy{};
+	pedal->copy(1, 5, &copy, false, lane);
+	LONGS_EQUAL(1, copy.numNodes);
+	CHECK(copy.nodes != nullptr);
+	CHECK_FALSE(copy.nodes[0].interpolated);
+	pedal->paste(12, 16, 1.0f, lane, &copy, false);
+	GeneralMemoryAllocator::get().dealloc(copy.nodes);
+	LONGS_EQUAL(INT32_MIN, pedal->getValueAtPos(11, lane));
+	LONGS_EQUAL(INT32_MAX, pedal->getValueAtPos(12, lane));
+	LONGS_EQUAL(INT32_MIN, pedal->getValueAtPos(16, lane));
+	pedal->setValuePossiblyForRegion(1, lane, 24, 12, true, {.before = true, .after = true});
+	for (int32_t i = 0; i < pedal->nodes.getNumElements(); ++i) {
+		auto* node = pedal->nodes.getElement(i);
+		CHECK_FALSE(node->interpolated);
+		CHECK(node->value == INT32_MIN || node->value == INT32_MAX);
+	}
+	pedal->deleteAutomation(nullptr, lane);
+	CHECK_FALSE(pedal->isAutomated());
+	LONGS_EQUAL(INT32_MIN, pedal->getCurrentValue());
 }

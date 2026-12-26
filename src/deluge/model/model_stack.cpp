@@ -194,7 +194,7 @@ ModelStackWithThreeMainThings* ModelStackWithNoteRow::addOtherTwoThingsAutomatic
 	return toReturn;
 }
 
-bool ModelStackWithParamId::isParam(Kind kind, ParamType id) {
+bool ModelStackWithParamId::isParam(Kind kind, ParamType id) const {
 	return paramCollection && paramCollection->getParamKind() == kind && paramId == id;
 }
 
