@@ -512,7 +512,11 @@ Error InstrumentClip::beginLinearRecording(ModelStackWithTimelineCounter* modelS
 		}
 	}
 
-	return Clip::beginLinearRecording(modelStack, buttonPressLatency);
+	auto result = Clip::beginLinearRecording(modelStack, buttonPressLatency);
+	if (result == Error::NONE && output->type == OutputType::SYNTH) {
+		static_cast<SoundInstrument*>(output)->recordHeldPedal(modelStack);
+	}
+	return result;
 }
 
 // Gets called by Clip::setPos()
@@ -1157,6 +1161,9 @@ void InstrumentClip::expectNoFurtherTicks(Song* song, bool actuallySoundChange) 
 	ModelStackWithTimelineCounter* modelStack =
 	    setupModelStackWithTimelineCounter(modelStackMemory, song, this); // TODO: make caller supply this
 
+	if (actuallySoundChange && output->type == OutputType::SYNTH && isActiveOnOutput()) {
+		static_cast<SoundInstrument*>(output)->stopPedal(modelStack);
+	}
 	stopAllNotesPlaying(modelStack, actuallySoundChange && !currentlyRecordingLinearly); // Stop all sound
 
 	ModelStackWithThreeMainThings* modelStackWithThreeMainThings =

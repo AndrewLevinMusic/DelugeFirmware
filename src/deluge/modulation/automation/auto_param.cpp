@@ -1002,9 +1002,61 @@ bool AutoParam::tickTicks(int32_t numTicks, bool use_float_interpolation) {
 	return applyValueIncrement(value_increment);
 }
 
+// A pedal edge lasts until the next edge. Knob recording clears time ahead and
+// latches the override, both of which can swallow a short pedal release.
+void AutoParam::recordPedal(ModelStackWithAutoParam const* stack, int32_t pos, bool down) {
+	const int32_t length = stack->getLoopLength();
+	if (length <= 0 || pos < 0) {
+		return;
+	}
+	pos %= length;
+	const bool before = isAutomated();
+	const int32_t value = down ? INT32_MAX : INT32_MIN;
+	const int32_t old = currentValue;
+	if (Action* action = actionLogger.getNewAction(ActionType::RECORD, ActionAddition::ALLOWED)) {
+		action->recordParamChangeIfNotAlreadySnapshotted(stack, false);
+	}
+	// No synthetic OFF at zero. As with any step lane, the final edge also
+	// controls the start of the loop until the first edge is reached.
+	const bool reversed = stack->isCurrentlyPlayingReversed();
+	const int32_t right = reversed ? getValueAtPos(pos, stack, false) : value;
+	const int32_t index = setNodeAtPos(pos, right, false);
+	if (index < 0) {
+		return;
+	}
+	if (reversed) {
+		// Crossing an edge backwards plays the value on its left.
+		nodes.getElement(index ? index - 1 : nodes.getNumElements() - 1)->value = value;
+	}
+	renewedOverridingAtTime = 0;
+	resetInterpolationIncrement();
+	currentValue = value;
+	stack->paramCollection->notifyParamModifiedInSomeWay(stack, old, true, before, true);
+}
+
+// Cross-parameter paste and imported songs can contain ramps.
+void AutoParam::normalizePedal() {
+	resetInterpolationIncrement();
+	currentValue = isAutomated() && currentValue >= 0 ? INT32_MAX : INT32_MIN;
+	for (int32_t i = 0; i < nodes.getNumElements(); ++i) {
+		auto* node = nodes.getElement(i);
+		node->interpolated = false;
+		node->value = node->value >= 0 ? INT32_MAX : INT32_MIN;
+	}
+}
+
 void AutoParam::setValuePossiblyForRegion(int32_t value, ModelStackWithAutoParam const* modelStack, int32_t pos,
                                           int32_t length, bool mayDeleteNodesInLinearRun,
                                           RegionInterpolation interpolation) {
+	if (modelStack->isSustainPedal()) {
+		interpolation = {};
+		value = value >= 0 ? INT32_MAX : INT32_MIN;
+		if (!length && modelStack->timelineCounterIsSet()) {
+			const int32_t posNow = playbackHandler.isEitherClockActive() ? modelStack->getLivePos() : pos;
+			recordPedal(modelStack, posNow, value >= 0);
+			return;
+		}
+	}
 	if (length && modelStack->timelineCounterIsSet()) {
 		setValueForRegion(pos, length, value, modelStack, ActionType::NOTE_EDIT, interpolation);
 	}
@@ -1131,7 +1183,17 @@ void AutoParam::setValueForRegion(uint32_t pos, uint32_t length, int32_t value,
 	}
 
 	// First, special case if our region covers the whole NoteRow / Clip / TimelineCounter
-	if (length == effectiveLength) {
+	if (length == effectiveLength && modelStack->isSustainPedal()) {
+		if (setNodeAtPos(0, value, false) < 0) {
+			return;
+		}
+		if (nodes.getNumElements() > 1) {
+			nodes.deleteAtIndex(1, nodes.getNumElements() - 1);
+		}
+		currentValue = value;
+		automationChanged = true;
+	}
+	else if (length == effectiveLength) {
 		if (isAutomated()) {
 			deleteAutomation(action, modelStack);
 		}
@@ -2341,6 +2403,13 @@ void AutoParam::paste(int32_t startPos, int32_t endPos, float scaleFactor, Model
 	// TODO: should currentValue instantly change if we're playing?
 
 	nodes.testSequentiality("E440");
+	if (modelStack->isSustainPedal()) {
+		normalizePedal();
+		if (playbackHandler.isEitherClockActive() && modelStack->timelineCounterIsSet()) {
+			currentValue =
+			    getValueAtPos(modelStack->getLivePos(), modelStack, modelStack->isCurrentlyPlayingReversed());
+		}
+	}
 
 	modelStack->paramCollection->notifyParamModifiedInSomeWay(modelStack, currentValue, true, automatedBefore,
 	                                                          isAutomated());
@@ -2359,7 +2428,13 @@ void AutoParam::copy(int32_t startPos, int32_t endPos, CopiedParamAutomation* co
 
 	bool insertingExtraNodeAtStart = false;
 
-	if (copiedParamAutomation->numNodes) {
+	// A selection wholly inside a held pedal still has a state to copy.
+	if (!copiedParamAutomation->numNodes && isAutomated() && modelStack && modelStack->isSustainPedal()
+	    && startPos < endPos && startPos < modelStack->getLoopLength()) {
+		insertingExtraNodeAtStart = true;
+		copiedParamAutomation->numNodes = 1;
+	}
+	else if (copiedParamAutomation->numNodes) {
 		ParamNode* firstNode = nodes.getElement(startI);
 		if (firstNode->pos != startPos) {
 			insertingExtraNodeAtStart = true;

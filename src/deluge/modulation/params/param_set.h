@@ -98,6 +98,9 @@ private:
 class UnpatchedParamSet final : public ParamSet {
 public:
 	UnpatchedParamSet(ParamCollectionSummary* summary);
+	void notifyParamModifiedInSomeWay(ModelStackWithAutoParam const* stack, int32_t oldValue, bool automationChanged,
+	                                  bool automatedBefore, bool automatedNow) override;
+	bool mayParamInterpolate(int32_t paramId) override;
 	void beenCloned(bool copyAutomation, int32_t reverseDirectionWithLength) override;
 	bool shouldInterpolateWithFloat(ModelStackWithParamId const* modelStack) override;
 	bool shouldParamIndicateMiddleValue(ModelStackWithParamId const* modelStack) override;

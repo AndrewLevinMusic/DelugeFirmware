@@ -214,6 +214,7 @@ enum UnpatchedShared : ParamType {
 /// Unpatched params which are only used for Sounds
 enum UnpatchedSound : ParamType {
 	UNPATCHED_PORTAMENTO = UNPATCHED_NUM_SHARED,
+	UNPATCHED_SUSTAIN_PEDAL,
 	UNPATCHED_SOUND_MAX_NUM,
 };
 

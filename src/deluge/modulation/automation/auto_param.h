@@ -46,6 +46,8 @@ class AutoParam {
 public:
 	AutoParam();
 	void init();
+	void normalizePedal();
+	void recordPedal(ModelStackWithAutoParam const* stack, int32_t pos, bool down);
 
 	void setCurrentValueInResponseToUserInput(int32_t value, ModelStackWithAutoParam const* modelStack,
 	                                          bool shouldLogAction = true, int32_t livePos = -1,
