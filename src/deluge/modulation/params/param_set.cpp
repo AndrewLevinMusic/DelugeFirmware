@@ -37,6 +37,7 @@
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
 #include "processing/sound/sound.h"
+#include "processing/sound/sound_instrument.h"
 #include "storage/flash_storage.h"
 #include "storage/preset_save_values.h"
 #include "storage/storage_manager.h"
@@ -305,6 +306,9 @@ void ParamSet::readLayeredParam(Deserializer& reader, ParamCollectionSummary* su
 	if (params[p].readLayeredFromFile(reader, readAutomationUpToPos) == Error::INSUFFICIENT_RAM) {
 		reader.reportError(Error::INSUFFICIENT_RAM);
 	}
+	if (params::isSustainPedal(getParamKind(), p)) {
+		params[p].normalizeSwitchNodes();
+	}
 	if (params[p].isAutomated()) {
 		paramHasAutomationNow(summary, p);
 	}
@@ -535,6 +539,26 @@ UnpatchedParamSet::~UnpatchedParamSet() {
 }
 
 // An overdub's clone calls this at a loop point, so it stays in internal RAM.
+void UnpatchedParamSet::notifyParamValueModified(ModelStackWithAutoParam const* stack, int32_t oldValue,
+                                                 int32_t newValue, bool automationChanged, bool automatedBefore,
+                                                 bool automatedNow) {
+	ParamSet::notifyParamValueModified(stack, oldValue, newValue, automationChanged, automatedBefore, automatedNow);
+	if (!params::isSustainPedal(kind, stack->paramId) || !stack->timelineCounterIsSet()
+	    || stack->getNoteRowAllowNull()) {
+		return;
+	}
+	if (automationChanged && getRootUI() == &automationView) {
+		uiNeedsRendering(&automationView);
+	}
+	auto* clip = static_cast<Clip*>(stack->getTimelineCounter());
+	if (clip->output && clip->output->type == OutputType::SYNTH && clip->isActiveOnOutput()) {
+		// Voice release adds sound flags. Keep the scheduler's stack intact.
+		char memory[MODEL_STACK_MAX_SIZE];
+		static_cast<SoundInstrument*>(clip->output)
+		    ->syncPedal(setupModelStackWithTimelineCounter(memory, stack->song, clip));
+	}
+}
+
 void UnpatchedParamSet::beenCloned(bool copyAutomation, int32_t reverseDirectionWithLength) {
 	// A clone sharing a block has its values after it, copied with it. One owning them was given its own block.
 	if (!owns_resolved_) {
@@ -585,6 +609,9 @@ bool UnpatchedParamSet::shouldParamIndicateMiddleValue(ModelStackWithParamId con
 	return false;
 }
 int32_t UnpatchedParamSet::paramValueToKnobPos(int32_t paramValue, ModelStackWithAutoParam* modelStack) {
+	if (modelStack && params::isSustainPedal(kind, modelStack->paramId)) {
+		return paramValue >= 0 ? 64 : -64;
+	}
 	if (modelStack && (modelStack->paramId == params::UNPATCHED_COMPRESSOR_THRESHOLD)) {
 		return (paramValue >> 24) - 64;
 	}
@@ -594,6 +621,9 @@ int32_t UnpatchedParamSet::paramValueToKnobPos(int32_t paramValue, ModelStackWit
 }
 
 int32_t UnpatchedParamSet::knobPosToParamValue(int32_t knobPos, ModelStackWithAutoParam* modelStack) {
+	if (modelStack && params::isSustainPedal(kind, modelStack->paramId)) {
+		return knobPos >= 0 ? INT32_MAX : INT32_MIN;
+	}
 	if (modelStack && (modelStack->paramId == params::UNPATCHED_COMPRESSOR_THRESHOLD)) {
 		int32_t paramValue = 2147483647;
 		if (knobPos < 64) {

@@ -124,6 +124,33 @@ void AutoParamData::resetInterpolationIncrement() {
 	nodes.get()->interpolation_increment_remainder_float_ = 0.0f;
 }
 
+// A switch edge holds to the next edge, including across the loop boundary.
+// Crossing backwards changes the segment to the left of the event.
+bool AutoParamData::setStepAtPos(int32_t pos, int32_t length, int32_t value, bool reversed) {
+	if (length <= 0 || pos < 0) {
+		return false;
+	}
+	pos %= length;
+	const int32_t right = reversed ? getValueAtPos(pos, length) : value;
+	const int32_t i = setNodeAtPos(pos, right, false);
+	if (i < 0) {
+		return false;
+	}
+	if (reversed) {
+		setNodeValue(nodes.getElement(i ? i - 1 : nodeCount() - 1), value);
+	}
+	return true;
+}
+
+void AutoParamData::normalizeSwitchNodes() {
+	resetInterpolationIncrement();
+	for (int32_t i = 0; i < nodeCount(); ++i) {
+		auto* node = nodes.getElement(i);
+		node->interpolated = false;
+		setNodeValue(node, getNodeValue(node) >= 0 ? INT32_MAX : INT32_MIN);
+	}
+}
+
 int32_t AutoParamData::setNodeAtPos(int32_t pos, int32_t value, bool shouldInterpolate) {
 	int32_t i = nodes.search(pos, GREATER_OR_EQUAL);
 	ParamNode* our_node = nullptr;

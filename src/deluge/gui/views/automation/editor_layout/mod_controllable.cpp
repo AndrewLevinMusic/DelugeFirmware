@@ -120,7 +120,7 @@ void AutomationEditorLayoutModControllable::renderAutomationColumn(
 
 	// iterate through each square
 	for (int32_t yDisplay = 0; yDisplay < kDisplayHeight; yDisplay++) {
-		if (isBipolar) {
+		if (isBipolar || modelStackWithParam->isParam(params::Kind::UNPATCHED_SOUND, params::UNPATCHED_SUSTAIN_PEDAL)) {
 			renderAutomationBipolarSquare(image, occupancyMask, xDisplay, yDisplay, isAutomated, kind, knobPos);
 		}
 		else {
@@ -300,7 +300,11 @@ void AutomationEditorLayoutModControllable::renderAutomationEditorDisplayOLED(
 	// display parameter value
 	yPos = yPos + 12;
 
-	if (knobPosRight != kNoSelection) {
+	if (modelStackWithParam && modelStackWithParam->autoParam
+	    && modelStackWithParam->isParam(params::Kind::UNPATCHED_SOUND, params::UNPATCHED_SUSTAIN_PEDAL)) {
+		canvas.drawStringCentred(knobPosLeft > 0 ? "ON" : "OFF", yPos, kTextSpacingX, kTextSpacingY);
+	}
+	else if (knobPosRight != kNoSelection) {
 		char bufferLeft[10];
 		bufferLeft[0] = 'L';
 		bufferLeft[1] = ':';
@@ -374,7 +378,13 @@ void AutomationEditorLayoutModControllable::renderAutomationEditorDisplay7SEG(Cl
 	// display parameter value if knobPos is provided
 	if ((knobPosLeft != kNoSelection) && (padSelected || (playbackStarted && isAutomated) || modEncoderAction)) {
 		char buffer[5];
-		intToString(knobPosLeft, buffer);
+		if (modelStackWithParam && modelStackWithParam->autoParam
+		    && modelStackWithParam->isParam(params::Kind::UNPATCHED_SOUND, params::UNPATCHED_SUSTAIN_PEDAL)) {
+			strcpy(buffer, knobPosLeft > 0 ? "ON" : "OFF");
+		}
+		else {
+			intToString(knobPosLeft, buffer);
+		}
 		if (modEncoderAction && !padSelected) {
 			display->displayPopup(buffer, 3, true);
 		}
@@ -385,7 +395,13 @@ void AutomationEditorLayoutModControllable::renderAutomationEditorDisplay7SEG(Cl
 	// display parameter name
 	else if (knobPosLeft == kNoSelection) {
 		DEF_STACK_STRING_BUF(parameterName, 30);
-		getAutomationParameterName(clip, outputType, parameterName);
+		if (modelStackWithParam && modelStackWithParam->autoParam
+		    && modelStackWithParam->isParam(params::Kind::UNPATCHED_SOUND, params::UNPATCHED_SUSTAIN_PEDAL)) {
+			parameterName.append("PEDL");
+		}
+		else {
+			getAutomationParameterName(clip, outputType, parameterName);
+		}
 		// if playback is running and there is automation, the screen will display the
 		// current automation value at the playhead position
 		// when changing to a parameter with automation, flash the parameter name first
@@ -1157,6 +1173,9 @@ int32_t AutomationEditorLayoutModControllable::calculateAutomationKnobPosForPadP
 	int32_t newKnobPos = 0;
 	params::Kind kind = modelStackWithParam->paramCollection->getParamKind();
 
+	if (modelStackWithParam->isParam(params::Kind::UNPATCHED_SOUND, params::UNPATCHED_SUSTAIN_PEDAL)) {
+		return yDisplay >= 4 ? 64 : -64;
+	}
 	if (getMiddlePadPressSelected()) {
 		newKnobPos = calculateAutomationKnobPosForMiddlePadPress(kind, yDisplay);
 	}

@@ -973,6 +973,9 @@ int32_t View::calculateKnobPosForModEncoderTurn(ModelStackWithAutoParam* modelSt
                                                 int32_t offset) {
 	auto* collection = modelStackWithParam->paramCollection;
 	auto kind = collection->getParamKind();
+	if (modelStackWithParam->isParam(params::Kind::UNPATCHED_SOUND, params::UNPATCHED_SUSTAIN_PEDAL) && offset) {
+		return offset > 0 ? 64 : -64;
+	}
 	int32_t lowerLimit;
 	int32_t upperLimit = 64_i32;
 
@@ -1394,6 +1397,9 @@ void View::flushPendingModEncoderValuePopup() {
 
 // convert deluge internal knobPos range to same range as used by menu's.
 int32_t View::calculateKnobPosForDisplay(params::Kind kind, int32_t paramID, int32_t knobPos) {
+	if (kind == params::Kind::UNPATCHED_SOUND && paramID == params::UNPATCHED_SUSTAIN_PEDAL) {
+		return knobPos >= kKnobPosOffset ? 1 : 0;
+	}
 	if (kind == params::Kind::MIDI) {
 		return knobPos;
 	}

@@ -397,6 +397,9 @@ char const* getParamDisplayName(Kind kind, int32_t p) {
 
 	if (kind == Kind::UNPATCHED_SOUND && p < util::to_underlying(UNPATCHED_SOUND_MAX_NUM)) {
 		using enum UnpatchedSound;
+		if (p == UNPATCHED_SUSTAIN_PEDAL) {
+			return "Sustain Pedal";
+		}
 		static l10n::String const NAMES[UNPATCHED_SOUND_MAX_NUM - unc] = {
 		    [UNPATCHED_PORTAMENTO - unc] = STRING_FOR_PORTAMENTO,
 		};
@@ -514,6 +517,9 @@ constexpr char const* paramNameForFileConst(Kind const kind, ParamType const par
 	if (kind == UNPATCHED_SOUND && param >= UNPATCHED_START + UNPATCHED_NUM_SHARED) {
 		// Unpatched params just for Sounds
 		switch (static_cast<UnpatchedSound>(param - UNPATCHED_START)) {
+		case UNPATCHED_SUSTAIN_PEDAL:
+			return "sustainPedal";
+
 		case UNPATCHED_PORTAMENTO:
 			return "portamento";
 

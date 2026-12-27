@@ -95,6 +95,8 @@ public:
 	///
 	/// @return the index in to \ref nodes of the modified node.
 	int32_t setNodeAtPos(int32_t pos, int32_t value, bool shouldInterpolate);
+	bool setStepAtPos(int32_t pos, int32_t length, int32_t value, bool reversed);
+	void normalizeSwitchNodes();
 	[[nodiscard]] int32_t getCurrentValue() const {
 		// Test the clip value itself, not just its binding tag, so no null pointer is ever dereferenced.
 		const ClipParamValue* clip = clipValue();

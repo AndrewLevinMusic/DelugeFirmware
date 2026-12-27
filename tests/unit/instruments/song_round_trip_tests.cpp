@@ -34,6 +34,9 @@ bool isFixed(ParamSet& set, int32_t p) {
 	switch (set.getParamKind()) {
 	case params::Kind::PATCHED:
 		return p == params::LOCAL_VOLUME || p == params::GLOBAL_VOLUME_POST_REVERB_SEND;
+	case params::Kind::UNPATCHED_SOUND:
+		// A pedal is a switch. Keep its default OFF and automate it below.
+		return p == params::UNPATCHED_SUSTAIN_PEDAL;
 	case params::Kind::UNPATCHED_GLOBAL:
 		return p == params::UNPATCHED_TEMPO;
 	default:
@@ -194,7 +197,7 @@ TEST(SongRoundTripTests, EveryParameterLoadsBackAsSaved) {
 	CHECK(world.row->paramManager.getOrCreateExpressionParamSet(true) != nullptr);
 	CHECK(midi_clip->paramManager.getOrCreateExpressionParamSet() != nullptr);
 	MIDIParamCollection* ccs = midi_clip->paramManager.getMIDIParamCollection();
-	for (int32_t cc : {1, 7, 74, 119}) {
+	for (int32_t cc : {1, 7, 64, 74, 119}) {
 		CHECK(ccs->params.getOrCreateParamFromCC(cc) != nullptr);
 	}
 	uint32_t next = 0;
@@ -218,6 +221,9 @@ TEST(SongRoundTripTests, EveryParameterLoadsBackAsSaved) {
 	automate(clip_stack(world.synth_clip, world.synth, world.synth_clip->paramManager)
 	             ->getUnpatchedAutoParamFromId(params::UNPATCHED_PORTAMENTO),
 	         distinct(next), 36);
+	automate(clip_stack(world.synth_clip, world.synth, world.synth_clip->paramManager)
+	             ->getUnpatchedAutoParamFromId(params::UNPATCHED_SUSTAIN_PEDAL),
+	         INT32_MAX, 42);
 	automate(clip_stack(world.kit_clip, world.kit, world.kit_clip->paramManager)
 	             ->getUnpatchedAutoParamFromId(params::UNPATCHED_MOD_FX_RATE),
 	         distinct(next), 48);

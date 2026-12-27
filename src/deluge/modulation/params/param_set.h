@@ -152,6 +152,9 @@ public:
 	// separate_resolved: the block of kResolvedBytes it then owns, or nullptr for the values to follow it.
 	UnpatchedParamSet(ParamCollectionSummary* summary, int32_t* separate_resolved);
 	~UnpatchedParamSet() override;
+	void notifyParamValueModified(ModelStackWithAutoParam const* stack, int32_t oldValue, int32_t newValue,
+	                              bool automationChanged, bool automatedBefore, bool automatedNow) override;
+	bool mayParamInterpolate(int32_t id) override { return !deluge::modulation::params::isSustainPedal(kind, id); }
 	UnpatchedParamSet(const UnpatchedParamSet&) = delete;
 	UnpatchedParamSet& operator=(const UnpatchedParamSet&) = delete;
 	UnpatchedParamSet(UnpatchedParamSet&&) = delete;

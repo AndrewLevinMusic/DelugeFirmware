@@ -164,6 +164,9 @@ std::vector<LearnedTarget> learnedTargets(Instruments& world) {
 		const int32_t count =
 		    kind == params::Kind::UNPATCHED_SOUND ? params::UNPATCHED_SOUND_MAX_NUM : params::UNPATCHED_GLOBAL_MAX_NUM;
 		for (int32_t p = 0; p < count; ++p) {
+			if (params::isSustainPedal(kind, p)) {
+				continue; // Native switch input is tested separately from continuous learned knobs.
+			}
 			targets.push_back({
 			    .name = std::format("{} {}", owner, nameOf(kind, p)),
 			    .owner = &controls,

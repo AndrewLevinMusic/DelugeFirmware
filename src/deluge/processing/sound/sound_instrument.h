@@ -33,6 +33,16 @@ public:
 	bool writeDataToFile(Serializer& writer, Clip* clipForSavingOutputOnly, Song* song) override;
 	Error readFromFile(Deserializer& reader, Song* song, Clip* clip, int32_t readAutomationUpToPos) override;
 	void cutAllSound() override;
+	void syncPedal(ModelStackWithTimelineCounter* stack);
+	void stopPedal(ModelStackWithTimelineCounter* stack);
+	void recordHeldPedal(ModelStackWithTimelineCounter* stack);
+
+private:
+	bool livePedalDown{false};
+	void applyPedal(bool down, ModelStackWithTimelineCounter* stack);
+	void recordPedal(ModelStackWithTimelineCounter* stack);
+
+public:
 	void ccReceivedFromInputMIDIChannel(int32_t cc, int32_t value, ModelStackWithTimelineCounter* modelStack) override;
 	bool noteIsOn(int32_t noteCode, bool resetTimeEntered);
 

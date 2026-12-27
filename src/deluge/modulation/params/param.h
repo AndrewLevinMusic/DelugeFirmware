@@ -216,8 +216,13 @@ enum UnpatchedShared : ParamType {
 /// Unpatched params which are only used for Sounds
 enum UnpatchedSound : ParamType {
 	UNPATCHED_PORTAMENTO = UNPATCHED_NUM_SHARED,
+	UNPATCHED_SUSTAIN_PEDAL,
 	UNPATCHED_SOUND_MAX_NUM,
 };
+
+constexpr bool isSustainPedal(Kind kind, int32_t id) {
+	return kind == Kind::UNPATCHED_SOUND && id == UNPATCHED_SUSTAIN_PEDAL;
+}
 
 /// Just for GlobalEffectables
 enum UnpatchedGlobal : ParamType {

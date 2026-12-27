@@ -43,6 +43,10 @@
 #include <cstdint>
 #include <math.h>
 
+static bool isPedalLane(ModelStackWithAutoParam const* stack) {
+	return deluge::modulation::params::isSustainPedal(stack->paramCollection->getParamKind(), stack->paramId);
+}
+
 #define SAMPLES_TO_CLEAR_AFTER_RECORD 8820          // 200ms
 #define SAMPLES_TO_IGNORE_AFTER_BEGIN_OVERRIDE 9200 // 200ms + a bit
 #define TIME_TO_INTERPOLATE_WITHIN 6615             // 150ms
@@ -126,7 +130,7 @@ void AutoParam::setValueForLiveInput(int32_t value, ModelStackWithAutoParam cons
 		if (ParamCollection::recordsAutomation(modelStack->getTimelineCounterAllowNull())) {
 
 			// If in record mode and shift button held down, delete automation
-			if (Buttons::isShiftButtonPressed()) {
+			if (Buttons::isShiftButtonPressed() && !isPedalLane(modelStack)) {
 
 				if (isAutomated()) {
 					Action* action =
@@ -142,6 +146,21 @@ void AutoParam::setValueForLiveInput(int32_t value, ModelStackWithAutoParam cons
 
 			if (livePos == -1) {
 				livePos = modelStack->getLivePos();
+			}
+
+			// A short pedal tap must survive the continuous controller's look-ahead.
+			if (isPedalLane(modelStack)) {
+				if (action) {
+					action->recordParamChangeIfNotAlreadySnapshotted(modelStack, false);
+				}
+				value = value >= 0 ? INT32_MAX : INT32_MIN;
+				if (!setStepAtPos(livePos, modelStack->getLoopLength(), value,
+				                  modelStack->isCurrentlyPlayingReversed())) {
+					return;
+				}
+				cancelOverriding();
+				automationChanged = true;
+				goto getOut;
 			}
 
 			// We're going to clear 0.2s of time ahead of the current play pos. Why?
@@ -1252,6 +1271,11 @@ void AutoParam::setValueForRegion(uint32_t pos, uint32_t length, int32_t value,
 	int32_t old_value = getCurrentValue();
 	bool automatedBefore = isAutomated();
 	bool automationChanged = false;
+
+	if (isPedalLane(modelStack)) {
+		interpolation = {};
+		value = value >= 0 ? INT32_MAX : INT32_MIN;
+	}
 
 	int32_t firstI, mostRecentI;
 
@@ -2377,6 +2401,13 @@ PLACE_SDRAM_TEXT void AutoParam::paste(int32_t startPos, int32_t endPos, float s
 	}
 
 	nodes.testSequentiality("E440");
+	if (isPedalLane(modelStack)) {
+		normalizeSwitchNodes();
+		if (isAutomated() && playbackHandler.isEitherClockActive() && modelStack->timelineCounterIsSet()) {
+			setCurveValue(
+			    getOffsetAtPos(modelStack->getLivePos(), modelStack, modelStack->isCurrentlyPlayingReversed()));
+		}
+	}
 
 	modelStack->paramCollection->notifyParamModifiedInSomeWay(modelStack, getCurrentValue(), true, automatedBefore,
 	                                                          isAutomated());
@@ -2395,7 +2426,13 @@ PLACE_SDRAM_TEXT void AutoParam::copy(int32_t startPos, int32_t endPos, CopiedPa
 
 	bool insertingExtraNodeAtStart = false;
 
-	if (copiedParamAutomation->numNodes) {
+	if (!copiedParamAutomation->numNodes && isAutomated() && modelStack && isPedalLane(modelStack) && startPos < endPos
+	    && startPos < modelStack->getLoopLength()) {
+		// A selection entirely inside a held step still has a state to copy.
+		insertingExtraNodeAtStart = true;
+		copiedParamAutomation->numNodes = 1;
+	}
+	else if (copiedParamAutomation->numNodes) {
 		ParamNode* firstNode = nodes.getElement(startI);
 		if (firstNode->pos != startPos) {
 			insertingExtraNodeAtStart = true;

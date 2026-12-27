@@ -2090,3 +2090,67 @@ TEST(InstrumentInputTests, ThePhysicalModeIsOfferedOnceItsFeatureIsOnOrTheSoundI
 	runtimeFeatureSettings.set(RuntimeFeatureSettingType::EnablePhysicalEngine, enabled);
 	soundEditor.currentSound = nullptr;
 }
+
+TEST(InstrumentInputTests, LearnedCC64AndLivePedalAreIndependent) {
+	Instruments world;
+	world.synth->midiInput.cable = &world.cable;
+	world.synth->midiInput.channelOrZone = 0;
+	world.learn(*world.synth, 64, params::LOCAL_LPF_FREQ);
+	world.cc(64, 63);
+	CHECK_FALSE(world.synth->sustainPedalDown);
+	const auto before = world.ofSynth(params::LOCAL_LPF_FREQ);
+	world.cc(64, 64);
+	CHECK(world.synth->sustainPedalDown);
+	CHECK(before != world.ofSynth(params::LOCAL_LPF_FREQ));
+	world.cc(64, 0, 1);
+	CHECK(world.synth->sustainPedalDown);
+	world.cc(64, 0);
+	CHECK_FALSE(world.synth->sustainPedalDown);
+	CHECK_FALSE(
+	    world.synth_clip->paramManager.getUnpatchedParamSet()->params[params::UNPATCHED_SUSTAIN_PEDAL].isAutomated());
+}
+
+TEST(InstrumentInputTests, PedalRecordsShortStepsAndFollowsSeeksAndStop) {
+	Instruments world;
+	auto* clip = world.synth_clip;
+	world.synth->midiInput.cable = &world.cable;
+	world.synth->midiInput.channelOrZone = 0;
+	clip->lastProcessedPos = 12;
+	clip->activeIfNoSolo = true;
+	clip->armedForRecording = true;
+	currentPlaybackMode = &session;
+	playbackHandler.playbackState = PLAYBACK_CLOCK_INTERNAL_ACTIVE;
+	playbackHandler.recording = RecordingMode::NORMAL;
+	playbackHandler.ticksLeftInCountIn = 0;
+	extern bool currentlyActioningSwungTickOrResettingPlayPos;
+	const auto presetBefore =
+	    clip->paramManager.getUnpatchedParamSet()->getPresetValue(params::UNPATCHED_SUSTAIN_PEDAL);
+	currentlyActioningSwungTickOrResettingPlayPos = true;
+	world.cc(64, 127);
+	clip->lastProcessedPos = 13;
+	world.cc(64, 0);
+	playbackHandler.recording = RecordingMode::OFF;
+	std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	auto* lane = world.stack(memory)
+	                 ->addTimelineCounter(clip)
+	                 ->addOtherTwoThingsButNoNoteRow(world.synth, &clip->paramManager)
+	                 ->getUnpatchedAutoParamFromId(params::UNPATCHED_SUSTAIN_PEDAL);
+	auto* pedal = lane->autoParam;
+	LONGS_EQUAL(2, pedal->nodeCount());
+	LONGS_EQUAL(INT32_MIN, pedal->getClipValue());
+	LONGS_EQUAL(presetBefore,
+	            clip->paramManager.getUnpatchedParamSet()->getPresetValue(params::UNPATCHED_SUSTAIN_PEDAL));
+	LONGS_EQUAL(INT32_MIN, pedal->getValueAtPos(11, lane));
+	LONGS_EQUAL(INT32_MAX, pedal->getValueAtPos(12, lane));
+	LONGS_EQUAL(INT32_MIN, pedal->getValueAtPos(13, lane));
+	pedal->setPlayPos(12, lane, false);
+	CHECK(world.synth->sustainPedalDown);
+	pedal->setPlayPos(13, lane, false);
+	CHECK_FALSE(world.synth->sustainPedalDown);
+	pedal->setPlayPos(12, lane, false);
+	clip->expectNoFurtherTicks(world.song, true);
+	CHECK_FALSE(world.synth->sustainPedalDown);
+	currentlyActioningSwungTickOrResettingPlayPos = false;
+	playbackHandler.playbackState = 0;
+	currentPlaybackMode = nullptr;
+}

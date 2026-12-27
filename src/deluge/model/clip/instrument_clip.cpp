@@ -395,6 +395,12 @@ void InstrumentClip::setPos(ModelStackWithTimelineCounter* modelStack, int32_t n
 	    useActualPosForParamManagers); // Call on Clip:: only - below in this function, we're going to do the equivalent
 	// of our own setPosForParamManagers().
 
+	// The scheduler only visits automated parameters. A clip or track value
+	// alone can also hold the pedal, including when starting after a stop.
+	if (output && output->type == OutputType::SYNTH && isActiveOnOutput()) {
+		static_cast<SoundInstrument*>(output)->syncPedal(modelStack);
+	}
+
 	uint32_t posForParamManagers = useActualPosForParamManagers ? getLivePos() : lastProcessedPos;
 
 	for (int32_t i = 0; i < noteRows.getNumElements(); i++) {
@@ -480,7 +486,11 @@ void InstrumentClip::recordEarlyNotes(ModelStackWithTimelineCounter* modelStack)
 Error InstrumentClip::beginLinearRecording(ModelStackWithTimelineCounter* modelStack, int32_t buttonPressLatency) {
 	currentlyRecordingLinearly = true;
 	recordEarlyNotes(modelStack);
-	return Clip::beginLinearRecording(modelStack, buttonPressLatency);
+	auto result = Clip::beginLinearRecording(modelStack, buttonPressLatency);
+	if (result == Error::NONE && output->type == OutputType::SYNTH) {
+		static_cast<SoundInstrument*>(output)->recordHeldPedal(modelStack);
+	}
+	return result;
 }
 
 // Gets called by Clip::setPos()
@@ -1130,6 +1140,9 @@ void InstrumentClip::expectNoFurtherTicks(Song* song, bool actuallySoundChange) 
 	ModelStackWithTimelineCounter* modelStack =
 	    setupModelStackWithTimelineCounter(modelStackMemory, song, this); // TODO: make caller supply this
 
+	if (actuallySoundChange && output->type == OutputType::SYNTH && isActiveOnOutput()) {
+		static_cast<SoundInstrument*>(output)->stopPedal(modelStack);
+	}
 	stopAllNotesPlaying(modelStack, actuallySoundChange && !currentlyRecordingLinearly); // Stop all sound
 
 	ModelStackWithThreeMainThings* modelStackWithThreeMainThings =

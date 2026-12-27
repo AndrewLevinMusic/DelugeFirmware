@@ -163,6 +163,7 @@ public:
 	void forgetNodes() { nodes.init(); }
 	using AutoParamData::cancelOverriding;
 	using AutoParamData::clearAutomationOffset;
+	using AutoParamData::normalizeSwitchNodes;
 	using AutoParamData::resetInterpolationIncrement;
 	using AutoParamData::setNodeAtPos;
 	void testSequentiality(const char* code) { nodes.testSequentiality(code); }

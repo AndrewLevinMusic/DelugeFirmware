@@ -279,6 +279,22 @@ void PlaybackHandler::playButtonPressed(int32_t buttonPressLatency) {
 static const uint32_t recordButtonUIModes[] = {UI_MODE_HORIZONTAL_ZOOM, UI_MODE_HORIZONTAL_SCROLL,
                                                UI_MODE_RECORD_COUNT_IN, UI_MODE_AUDITIONING, 0};
 
+// A pedal held through the count-in or a punch-in produces no new CC edge.
+static void captureHeldPedals() {
+	if (playbackHandler.recording != RecordingMode::NORMAL || playbackHandler.ticksLeftInCountIn
+	    || !playbackHandler.isEitherClockActive()) {
+		return;
+	}
+	char memory[MODEL_STACK_MAX_SIZE];
+	for (Output* output = currentSong->firstOutput; output; output = output->next) {
+		auto* clip = output->getActiveClip();
+		if (output->type == OutputType::SYNTH && clip && clip->armedForRecording && clip->isPlayingAutomationNow()) {
+			static_cast<SoundInstrument*>(output)->recordHeldPedal(
+			    setupModelStackWithTimelineCounter(memory, currentSong, clip));
+		}
+	}
+}
+
 void PlaybackHandler::recordButtonPressed() {
 
 	if (isUIModeWithinRange(recordButtonUIModes)) {
@@ -296,6 +312,7 @@ void PlaybackHandler::recordButtonPressed() {
 
 		if (recording == RecordingMode::OFF) {
 			recording = RecordingMode::NORMAL;
+			captureHeldPedals();
 		}
 		else {
 			recording = RecordingMode::OFF;
@@ -571,6 +588,7 @@ void PlaybackHandler::setupPlayback(int32_t newPlaybackState, int32_t playFromPo
 	currentSong->resyncLFOs(true);
 	// Have to do this after calling AudioEngine::routine()
 	currentPlaybackMode->resetPlayPos(playFromPos, !ticksLeftInCountIn, buttonPressLatencyForTempolessRecord);
+	captureHeldPedals();
 	currentlyActioningSwungTickOrResettingPlayPos = false;
 	AudioEngine::audioRoutineLocked = oldState;
 
@@ -1025,6 +1043,8 @@ void PlaybackHandler::actionSwungTick() {
 					}
 				}
 			}
+
+			captureHeldPedals();
 
 			// Perhaps we'd like to send a MIDI "start" message, cos we didn't before
 			cvEngine.playbackBegun();

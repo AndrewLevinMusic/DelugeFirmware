@@ -1101,3 +1101,31 @@ TEST(AutoParamTests, LinkedUndoKeepsWhatARebasedBaselineCannotHoldAsAnOffsetShif
 	other.shiftOffset(&preset, undo_shift);
 	CHECK_EQUAL(5, other.getValue());
 }
+
+// Pedal edges are stored as offsets from the clip, including the full range
+// between the two endpoints. Neither a press nor a release edits the scalar.
+TEST(AutoParamTests, SwitchEdgesPreserveLayersAcrossLoopAndReverse) {
+	clip.setValue(INT32_MIN);
+	CHECK(param.setStepAtPos(90, 96, INT32_MAX, false));
+	CHECK(param.setStepAtPos(6, 96, INT32_MIN, false));
+	LONGS_EQUAL(INT32_MAX, param.getValueAtPos(0, 96));
+	LONGS_EQUAL(INT32_MAX, param.getValueAtPos(6, 96, true));
+	LONGS_EQUAL(INT32_MIN, param.getValueAtPos(6, 96));
+	CHECK(param.setStepAtPos(48, 96, INT32_MAX, true));
+	CHECK(param.setStepAtPos(47, 96, INT32_MIN, true));
+	LONGS_EQUAL(INT32_MAX, param.getValueAtPos(48, 96, true));
+	LONGS_EQUAL(INT32_MIN, param.getValueAtPos(47, 96, true));
+	LONGS_EQUAL(INT32_MIN, clip.getValue());
+	LONGS_EQUAL(100, preset);
+}
+
+TEST(AutoParamTests, PastedSwitchNodesAreBinaryAndNeverRamp) {
+	CHECK(param.setNodeAtPos(0, -1, true) >= 0);
+	CHECK(param.setNodeAtPos(12, 0, true) >= 0);
+	param.normalizeSwitchNodes();
+	CHECK_FALSE(param.nodeAt(0)->interpolated);
+	CHECK_FALSE(param.nodeAt(1)->interpolated);
+	LONGS_EQUAL(INT32_MIN, param.getValueAtPos(11, 24));
+	LONGS_EQUAL(INT32_MAX, param.getValueAtPos(12, 24));
+	LONGS_EQUAL(125, clip.getValue());
+}

@@ -616,6 +616,20 @@ TEST(AutomationViewTests, ShiftingTheSongsAutomationWrapsRoundTheArrangement) {
 	STRCMP_EQUAL("", misrendered({}, {}).c_str());
 }
 
+TEST(AutomationViewTests, SynthSustainShortcutEditsBinarySteps) {
+	Instruments world;
+	ParamEditor editor(world, world.synth_clip, params::Kind::PATCHED, params::LOCAL_LPF_FREQ);
+	automationView.initParameterSelection();
+	tap(7, 6);
+	CHECK(world.synth_clip->lastSelectedParamKind == params::Kind::UNPATCHED_SOUND);
+	LONGS_EQUAL(params::UNPATCHED_SUSTAIN_PEDAL, world.synth_clip->lastSelectedParamID);
+	tap(1, 4);
+	LONGS_EQUAL(128, editor.at(12));
+	LONGS_EQUAL(0, editor.at(24));
+	tap(1, 3);
+	LONGS_EQUAL(0, editor.at(12));
+}
+
 // Copying and pasting ---------------------------------------------------------------------------------------------
 
 // Learn and a gold knob's press copy the shown parameter's automation; shift added, they paste it onto the parameter
